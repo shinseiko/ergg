@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.28.1)
 set(CMAKE_GENERATOR_PLATFORM x64)
 
 project(ergg
-  VERSION   "1.0.1"
+  VERSION   "1.0.3"
   LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -13,12 +13,11 @@ include(FetchContent)
 
 FetchContent_Declare(mini
   GIT_REPOSITORY        https://github.com/metayeti/mINI.git
-  GIT_TAG               0.9.15
+  GIT_TAG               0.9.18
   CONFIGURE_COMMAND     ""
   BUILD_COMMAND         "")
 
-set(SPDLOG_DISABLE_DEFAULT_LOGGER ON)
-set(SPDLOG_USE_STD_FORMAT ON)
+add_compile_definitions(SPDLOG_USE_STD_FORMAT SPDLOG_DISABLE_DEFAULT_LOGGER)
 FetchContent_Declare(spdlog
   GIT_REPOSITORY        https://github.com/gabime/spdlog.git
   GIT_TAG               v1.13.0)
@@ -47,10 +46,9 @@ FetchContent_Declare(steamworks-sdk
 set(ER_WITH_HOOKS OFF)
 FetchContent_Declare(elden-x
   GIT_REPOSITORY        https://github.com/ThomasJClark/elden-x.git
-  GIT_TAG               fec7278bc1ec4b88750e30ab33d11363968a1b0c)
+  GIT_TAG               ef12550381e94334583c708037218127140fa43d)
 
 add_definitions(-D_ITERATOR_DEBUG_LEVEL=0)
-
 
 FetchContent_MakeAvailable(
   mini
@@ -60,9 +58,6 @@ FetchContent_MakeAvailable(
   freetype
   steamworks-sdk
   elden-x)
-
-add_library(mini INTERFACE)
-target_include_directories(mini INTERFACE ${mini_SOURCE_DIR}/src)
 
 add_library(imgui
 	${imgui_SOURCE_DIR}/imgui.cpp
@@ -116,7 +111,7 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
   COMMAND_EXPAND_LISTS)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-  mini
+  mINI
   spdlog
   imgui
   stb

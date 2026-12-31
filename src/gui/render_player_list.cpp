@@ -1,3 +1,4 @@
+#include <spdlog/spdlog.h>
 #include <steam/steamclientpublic.h>
 
 #include "render_block_player.hpp"
@@ -16,11 +17,14 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 using namespace std;
 
-static const auto vip_steam_id = CSteamID{108371544u, k_EUniversePublic, k_EAccountTypeIndividual};
+static const auto vip_steam_ids =
+    array{CSteamID{108371544u, k_EUniversePublic, k_EAccountTypeIndividual},
+          CSteamID{1033885089u, k_EUniversePublic, k_EAccountTypeIndividual}};
 
 static shared_ptr<gg::renderer::texture> container_background_texture;
 static shared_ptr<gg::renderer::texture> entry_background_texture;
@@ -29,12 +33,12 @@ static shared_ptr<gg::renderer::texture> menu_fe_namebase;
 /**
  * Draw saved information about a player in the game session to an ImGui table row
  */
-static void render_player_list_entry(const gg::player_list_entry &entry, int index) {
+static void render_player_list_entry(const gg::player_list_entry &entry, int32_t index) {
     auto text_offset_y = ceilf((gg::gui::player_list_row_height - gg::gui::font_size) / 2);
     auto avatar_offset_y =
         ceilf((gg::gui::player_list_row_height - gg::gui::player_list_avatar_size.y) / 2);
 
-    // Color friends in green, blocked players in red, and me in blue
+    // Color friends in green, blocked players in red, and mod contributors in blue.
     auto color = ImVec4{};
     if (gg::config::show_steam_relationship &&
         entry.steam_relationship == k_EFriendRelationshipFriend) {
@@ -43,18 +47,20 @@ static void render_player_list_entry(const gg::player_list_entry &entry, int ind
                entry.steam_relationship == k_EFriendRelationshipIgnored) {
         color = gg::gui::red;
     } else if (entry.player && entry.player->session_holder.network_session &&
-               entry.player->session_holder.network_session->steam_id == vip_steam_id) {
+               ranges::find(vip_steam_ids,
+                            entry.player->session_holder.network_session->steam_id) !=
+                   vip_steam_ids.end()) {
         color = gg::gui::blue;
     }
 
     ImGui::TableNextRow(ImGuiTableRowFlags_None, gg::gui::player_list_row_height * gg::gui::scale);
 
-    // Column 1 - render the avatar on the player's Steam profile, if there is one
+    // Column 1: Steam avatar, if available.
     if (gg::config::show_steam_avatar) {
         ImGui::TableNextColumn();
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + avatar_offset_y * gg::gui::scale);
         if (entry.steam_avatar) {
-            // Outline the avatar with the highlight color, if any
+            // Outline the avatar when the row has a relationship highlight color.
             if (color.w) {
                 ImGui::GetForegroundDrawList()->AddRect(
                     ImGui::GetCursorScreenPos() - ImVec2{.5f, .5f} * gg::gui::scale,
@@ -63,13 +69,12 @@ static void render_player_list_entry(const gg::player_list_entry &entry, int ind
                     ImGui::GetColorU32(color), gg::gui::scale, ImDrawFlags_None,
                     2.f * gg::gui::scale);
             }
-
             ImGui::Image(entry.steam_avatar->id(),
                          gg::gui::player_list_avatar_size * gg::gui::scale);
         }
     }
 
-    // Column 2 - render the player's in-game name and Steam profile name
+    // Column 2: in-game name and optional Steam name.
     auto show_in_game_name = gg::config::show_in_game_name && !entry.in_game_name.empty();
     auto show_steam_name = gg::config::show_steam_name && !entry.steam_name.empty();
     auto &name_color = color.w ? color : gg::gui::white;
@@ -88,7 +93,7 @@ static void render_player_list_entry(const gg::player_list_entry &entry, int ind
         ImGui::TextColored(name_color, "Player %d", index + 1);
     }
 
-    // Column 3 - rune level
+    // Column 3: rune level.
     if (gg::config::show_level) {
         ImGui::TableNextColumn();
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + text_offset_y * gg::gui::scale);
@@ -99,7 +104,7 @@ static void render_player_list_entry(const gg::player_list_entry &entry, int ind
         }
     }
 
-    // Column 4 - ping time estimated by Steam
+    // Column 4: Steam-estimated ping.
     if (gg::config::show_ping) {
         ImGui::TableNextColumn();
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + text_offset_y * gg::gui::scale);
@@ -131,13 +136,12 @@ void gg::gui::render_player_list(ImVec2 pos, bool is_open) {
     bool can_show_player_list = has_any_players;
 
     if (can_show_player_list) {
-        // Hide the player list while loading
+        // Hide the player list while loading.
         auto now_loading_helper = er::CS::CSNowLoadingHelper::instance();
-        if ((!now_loading_helper || !now_loading_helper->loaded1)) {
+        if (!now_loading_helper || !now_loading_helper->loaded1) {
             can_show_player_list = false;
         } else {
-            // Hide the player list when the HP/FP/SP bars are hidden, since this means another menu
-            // (e.g. the map or equipment screen) is open
+            // Hide while player HUD bars are hidden (map, equipment screen, etc.).
             auto feman = er::CS::CSFeMan::instance();
             if (!feman || !feman->state.show_player_status) {
                 can_show_player_list = false;
@@ -145,7 +149,7 @@ void gg::gui::render_player_list(ImVec2 pos, bool is_open) {
         }
     }
 
-    // Skip rendering the overlay if there are no entries, so we don't ever show a blank rectangle
+    // Skip rendering when there is nothing to show so we never draw an empty panel.
     if (!fade_in_out.animate(can_show_player_list && is_open) || !has_any_players) {
         is_block_player_open = false;
         is_disconnect_open = false;
@@ -164,13 +168,13 @@ void gg::gui::render_player_list(ImVec2 pos, bool is_open) {
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                      ImGuiWindowFlags_NoNav);
 
-    int column_count = 1;
+    int32_t column_count = 1;
     if (config::show_steam_avatar) column_count++;
     if (config::show_ping) column_count++;
     if (config::show_level) column_count++;
 
     ImGui::BeginTable("player_list_table", column_count);
-    int player_count = 0;
+    int32_t player_count = 0;
     for (auto &entry : player_list_entries) {
         if (entry.has_value()) {
             player_count++;
@@ -184,7 +188,7 @@ void gg::gui::render_player_list(ImVec2 pos, bool is_open) {
 
     ImGui::End();
 
-    // Draw a background behind the entire overlay
+    // Draw a frame behind the whole list.
     if (container_background_texture) {
         auto padding = ImVec2{32, 28} * scale;
         auto pos = windowpos - padding;
@@ -193,20 +197,19 @@ void gg::gui::render_player_list(ImVec2 pos, bool is_open) {
                           container_background_texture->size(), pos, size, {56.f, 56.f}, .8f);
     }
 
-    // Draw a transprent texture behind each entry in the list
+    // Draw a translucent strip behind each row.
     if (menu_fe_namebase) {
         auto padding = ImVec2{16.f, 0.f} * scale;
         auto pos = windowpos - padding;
         auto size = ImVec2{windowsize.x, player_list_row_height * scale} + padding * 2.f;
-        for (int i = 0; i < player_count; i++) {
+        for (int32_t i = 0; i < player_count; i++) {
             render_nine_slice(ImGui::GetBackgroundDrawList(), menu_fe_namebase->id(),
                               menu_fe_namebase->size(), pos, size, {36.f, 0.f}, .8f);
-
             pos.y += player_list_row_height * scale;
         }
     }
 
-    // Cross out dead players
+    // Cross out dead players.
     if (entry_background_texture) {
         auto pos = windowpos - ImVec2{10.f, 8.f} * scale;
         auto size =
@@ -218,7 +221,6 @@ void gg::gui::render_player_list(ImVec2 pos, bool is_open) {
                         ImGui::GetForegroundDrawList(), entry_background_texture->id(),
                         entry_background_texture->size() / 2.f, pos, size, {8.5f, 11.f});
                 }
-
                 pos.y += player_list_row_height * scale;
             }
         }
@@ -231,8 +233,5 @@ void gg::gui::render_player_list(ImVec2 pos, bool is_open) {
         is_block_player_open = false;
     }
 
-    ImGui::PopStyleVar(ImGuiStyleVar_WindowBorderSize);
-    ImGui::PopStyleVar(ImGuiStyleVar_WindowPadding);
-    ImGui::PopStyleVar(ImGuiStyleVar_CellPadding);
-    ImGui::PopStyleVar(ImGuiStyleVar_Alpha);
+    ImGui::PopStyleVar(4);
 }
